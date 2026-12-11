@@ -1,0 +1,1390 @@
+---
+title: "Hypoxia project RNAseq DGE analysis"
+output: word_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+#library(Rsubread)
+#library(biomaRt)
+#library(stringr)
+library(dplyr)
+library(ggplot2)
+library(gridExtra)
+library(ComplexHeatmap)
+library(circlize)
+#library(ggrepel)
+library(DESeq2)
+library(readr)
+library(tidyverse)
+library(pheatmap)
+library(UpSetR)
+library(ggVennDiagram)
+```
+
+```{r}
+#combta seq and formula ~ condition
+load("/lustre/compbio/projects/glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/object_DESEq2_adjusted_protein_coding_featureCounts_all_macrophages_multimapped_ignored_gene_level_counts.RData")
+
+load("/lustre/compbio/projects/glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/object_DESEq2_adjusted_protein_coding_featureCounts_all_microglia_multimapped_ignored_gene_level_counts.RData")
+
+#no combat seq, but deseq formula ~ batch + condition
+load("/lustre/compbio/projects/glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/object_DESEq2_protein_coding_featureCounts_all_macrophages_multimapped_ignored_gene_level_counts.RData")
+
+load("/lustre/compbio/projects/glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/object_DESEq2_protein_coding_featureCounts_all_microglia_multimapped_fraction_gene_level_counts.RData")
+
+#Paired no Combat seq
+load("/lustre/compbio/projects/glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/object_PAIRED_DESEq2_protein_coding_featureCounts_all_microglia_multimapped_fraction_gene_level_counts.RData")
+
+
+load("/lustre/compbio/projects/glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/object_PAIRED_DESEq2_protein_coding_featureCounts_all_macrophages_multimapped_ignored_gene_level_counts.RData")
+```
+
+```{r}
+#Update analysis October 2025 data loading
+
+#macrophages 24 h combatseq and formula ~ condition
+load("/scratch/svc_td_cri/projects/glioma_scs_st/Narvi_glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/New_results_with_all_batches_0925/object_DESEq2_adjusted_protein_coding_featureCounts_all2_macrophages_multimapped_ignored_gene_level_counts_only24h.RData")
+
+#macrophages 24 h DESEq2 formula ~ batch + condition
+load("/scratch/svc_td_cri/projects/glioma_scs_st/Narvi_glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/New_results_with_all_batches_0925/object_DESEq2_batchCondition_protein_coding_featureCounts_all2_macrophages_multimapped_ignored_gene_level_counts_only24h.RData")
+
+#microglia 24 h combatseq and formula ~ condition
+load("/scratch/svc_td_cri/projects/glioma_scs_st/Narvi_glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/New_results_with_all_batches_0925/object_Combatseq_protein_coding_featureCounts_all2_microglia_multimapped_ignored_gene_level_counts.RData")
+
+#microglia 24 h DESEq2 formula ~ batch + condition
+load("/scratch/svc_td_cri/projects/glioma_scs_st/Narvi_glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/New_results_with_all_batches_0925/object_DESEq2_batchCondition_protein_coding_featureCounts_all2_microglia_multimapped_ignored_gene_level_counts.RData")
+```
+
+
+```{r}
+# Set data set and ouput directory
+dds <- dds
+setwd("/scratch/svc_td_cri/projects/glioma_scs_st/Narvi_glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/New_results_with_all_batches_0925/Combatseq_DESEq2_condition/Microglia/DESEq2_DGE_condition_vs_control")
+#setwd("/lustre/compbio/projects/glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/Microglia_170325/DESEq2_DGE_condition_vs_control")
+assay <- "Combatseq_Micorglia_in_vitro"
+#assay <- "Microglia_in_vitro"
+
+# Function to sanitize file names by replacing problematic characters
+sanitize_filename <- function(filename) {
+  # Replace % with "pct"
+  filename <- gsub("%", "pct", filename)
+  # Replace parentheses with underscores
+  filename <- gsub("\\(", "_", filename)
+  filename <- gsub("\\)", "_", filename)
+  # Replace other potentially problematic characters
+  filename <- gsub(":", "_", filename)
+  filename <- gsub("/", "_", filename)
+  filename <- gsub("\\\\", "_", filename)
+  return(filename)
+}
+
+# Define the conditions to compare with control
+#conditions <- c("MDM_0%(O2)_7.4pH_24h", 
+#                "MDM_1%(O2)_7.4pH_24h", 
+#                "MDM_5%(O2)_7.4pH_24h", 
+#                "MDM_1%(O2)_6.4pH_24h", 
+#                "MDM_5%(O2)_6.4pH_24h", 
+#                "MDM_19%(O2)_6.4pH_24h")
+#control_condition <- "MDM_19%(O2)_7.4pH_24h"
+
+conditions <- c("MG_0%(O2)_7.4pH", 
+                "MG_1%(O2)_7.4pH", 
+                "MG_5%(O2)_7.4pH", 
+                "MG_1%(O2)_6.4pH", 
+                "MG_5%(O2)_6.4pH", 
+                "MG_19%(O2)_6.4pH")
+control_condition <- "MG_19%(O2)_7.4pH"
+result_list <- list()
+
+# Create a directory for saving figures if it doesn't exist
+dir.create("DESeq2_figures", showWarnings = FALSE)
+
+# Loop through each condition to extract results and create figures
+for (cond in conditions) {
+  # Extract results for each condition vs control
+  res <- results(dds, contrast = c("condition", cond, control_condition))
+  res <- res[order(res$padj),]
+  result_list[[cond]] <- res
+  
+  # Convert to data frame
+  res_df <- as.data.frame(res)
+  if (!("gene_name" %in% colnames(res_df))) {
+    res_df$gene_name <- rownames(res_df)
+  }
+  
+  # Extract significant DEGs
+  sig_genes <- subset(res_df, padj < 0.05 & abs(log2FoldChange) > 1)
+  
+  # Save results to file - sanitize filename
+  results_filename <- sanitize_filename(paste0(assay,"_DEGs_", cond, "_vs_", control_condition, ".csv"))
+  write.csv(res_df, results_filename)
+  
+    # Save results to file - sanitize filename
+  results_filename <- sanitize_filename(paste0(assay,"_DEGs_", cond, "_vs_", control_condition, "significant_genes_padj005_abslog2FC1.csv"))
+  write.csv(sig_genes, results_filename)
+  
+  # PDF for MA plot - sanitize filename
+  ma_plot_filename <- paste0("DESeq2_figures/", sanitize_filename(paste0(assay, "_MA_plot_", cond, "_vs_", control_condition, ".pdf")))
+  pdf(ma_plot_filename, width = 8, height = 6)
+  plotMA(res, main=paste0(assay, " ", cond, " vs ", control_condition), ylim=c(-5,5))
+  dev.off()
+  
+  # PDF for Volcano plot using ggplot2 for better aesthetics
+  volcano_data <- res_df
+  volcano_data$sig <- ifelse(volcano_data$padj < 0.05 & abs(volcano_data$log2FoldChange) > 1, "Significant", "Not Significant")
+  
+  volcano_plot <- ggplot(volcano_data, aes(x = log2FoldChange, y = -log10(padj))) +
+    geom_point(aes(color = sig), alpha = 0.6) +
+    scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+    labs(title = paste0(assay," volcano plot - ", cond, " vs ", control_condition),
+         x = "log2 fold change", 
+         y = "-log10 adjusted p-value") +
+    theme_bw() +
+    theme(plot.title = element_text(size = 8 ,hjust = 0.5, face = "bold"),
+          legend.position = "bottom")
+  
+  # Add gene labels for top significant genes (optional)
+  if(nrow(sig_genes) > 0) {
+    top_genes <- sig_genes[order(sig_genes$padj)[1:min(20, nrow(sig_genes))], ]
+    volcano_plot <- volcano_plot + 
+      geom_text(data = top_genes, 
+                aes(label = gene_name), 
+                vjust = -0.5, size = 2)
+  }
+  
+  # Save volcano plot - sanitize filename
+  volcano_filename <- paste0("DESeq2_figures/", sanitize_filename(paste0( assay,"_Volcano_plot_", cond, "_vs_", control_condition, ".pdf")))
+  ggsave(volcano_filename, volcano_plot, width = 8, height = 7)
+  
+  cat("Processed", cond, "vs", control_condition, "comparison\n")
+}
+
+# Get normalized counts and apply log2 transformation
+# Add a small pseudocount to avoid log(0)
+normalized_counts <- counts(dds, normalized=TRUE)
+log2_counts <- log2(normalized_counts + 1)
+
+# Generate PCA plot using log2 transformed data
+# First, transpose the matrix for PCA and convert to data frame
+#log2_counts_t <- t(log2_counts)
+#pca_result <- prcomp(log2_counts_t, scale. = TRUE)
+#pca_data <- as.data.frame(pca_result$x)
+#pca_data$condition <- colData(dds)$condition
+
+# Calculate variance explained
+#var_explained <- pca_result$sdev^2 / sum(pca_result$sdev^2) * 100
+
+# Create PCA plot
+#pca_ggplot <- ggplot(pca_data, aes(x = PC1, y = PC2, color = condition)) +
+#  geom_point(size = 3) +
+##  ylab(paste0("PC2: ", round(var_explained[2], 1), "% variance")) +
+#  ggtitle(paste0(assay, " PCA plot of samples (log2 transformed)")) +
+#  theme_bw() +
+#  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+
+# Save PCA plot - sanitize filename
+#pca_filename <- sanitize_filename(paste0("DESeq2_figures/", assay,"_PCA_plot_log2.pdf"))
+#ggsave(pca_filename, pca_ggplot, width = 8, height = 7)
+
+# Create heatmap of top 50 most variable genes
+# Calculate row variances on log2 transformed data
+gene_vars <- apply(log2_counts, 1, var)
+top_variable_genes <- names(sort(gene_vars, decreasing = TRUE))[1:50]
+top_variable_matrix <- log2_counts[top_variable_genes, ]
+
+# Create annotation data frame
+annotation_df <- data.frame(condition = colData(dds)$condition)
+rownames(annotation_df) <- colnames(log2_counts)
+
+# Save heatmap - sanitize filename
+heatmap_filename <- paste0("DESeq2_figures/", sanitize_filename(paste0( assay,"_Top50_variable_genes_heatmap_log2.pdf")))
+pdf(heatmap_filename, width = 10, height = 12)
+pheatmap(top_variable_matrix, 
+         annotation_col = annotation_df,
+         show_rownames = TRUE,
+         fontsize_row = 8,
+         cluster_rows = TRUE,
+         cluster_cols = TRUE,
+         main = paste0(assay, " top 50 most variable genes (log2 transformed)"))
+dev.off()
+
+# Create a combined heatmap of top DEGs across all conditions
+all_sig_genes <- lapply(conditions, function(cond) {
+  res_df <- as.data.frame(result_list[[cond]])
+  rownames(subset(res_df, padj < 0.05 & abs(log2FoldChange) > 1))
+})
+
+# Get unique significant genes across all comparisons
+unique_sig_genes <- unique(unlist(all_sig_genes))
+
+# If there are too many genes, limit to top genes by adjusted p-value
+if(length(unique_sig_genes) > 100) {
+  # Get top 100 genes ranked by minimum padj across conditions
+  gene_min_padj <- sapply(unique_sig_genes, function(gene) {
+    min_padj <- min(sapply(result_list, function(res) {
+      if(gene %in% rownames(res)) res[gene, "padj"] else 1
+    }))
+    return(min_padj)
+  })
+  top_genes <- names(sort(gene_min_padj))[1:100]
+} else {
+  top_genes <- unique_sig_genes
+}
+
+# Create heatmap for top DEGs if any significant genes were found
+if(length(top_genes) > 0) {
+  # Extract log2 transformed data for top DEGs
+  top_degs_matrix <- log2_counts[top_genes, ]
+  
+  # Save DEGs heatmap - sanitize filename
+  degs_heatmap_filename <- paste0("DESeq2_figures/", sanitize_filename(paste0( assay,"_Top_DEGs_across_conditions_heatmap_log2.pdf")))
+  pdf(degs_heatmap_filename, width = 12, height = 12)
+  pheatmap(top_degs_matrix, 
+           annotation_col = annotation_df,
+           show_rownames = TRUE,
+           fontsize_row = 8,
+           cluster_rows = TRUE,
+           cluster_cols = TRUE,
+           main = paste0(assay, " top DEGs across all conditions (log2 transformed)"))
+  dev.off()
+}
+
+cat("Analysis complete. Results and figures saved.\n")
+```
+
+# Manipulate DEG files
+```{r}
+
+#Import DGE results Macrophages Combatseq
+files <- list.files(path = "/scratch/svc_td_cri/projects/glioma_scs_st/Narvi_glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/New_results_with_all_batches_0925/Combatseq_DESEq2_condition/Macrophages/DESEq2_DGE_condition_vs_control",  pattern = "significant_genes_padj005_abslog2FC1.csv$",
+                  full.names = TRUE)
+#Only batch as cofactor files
+#files <- files[11:15]
+
+names <- list.files(path = "/scratch/svc_td_cri/projects/glioma_scs_st/Narvi_glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/New_results_with_all_batches_0925/Combatseq_DESEq2_condition/Macrophages/DESEq2_DGE_condition_vs_control",  pattern = "h.csv$",  # Only files ending with .fastq
+                  full.names = FALSE)
+#names <- names[11:15]
+
+
+list_results <- list()
+for(i in 1:length(files)){
+  list_results[[names[i]]] <- read_csv(files[i])
+}
+
+
+up_down_DEG_list_macrophages_Combatseq <- list()
+for(i in 1:length(files)){
+  up_down_DEG_list_macrophages_Combatseq[[paste0(names[i],"_UP")]] <- list_results[[i]]$gene_name[list_results[[i]]$log2FoldChange > 0]
+    up_down_DEG_list_macrophages_Combatseq[[paste0(names[i],"_DOWN")]] <- list_results[[i]]$gene_name[list_results[[i]]$log2FoldChange < 0]
+}
+
+#Import DGE results Macrophages DESEq2
+files <- list.files(path = "/scratch/svc_td_cri/projects/glioma_scs_st/Narvi_glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/New_results_with_all_batches_0925/DESEq2_batch_condition/Macrophages/DESEq2_DGE_condition_vs_control",  pattern = "significant_genes_padj005_abslog2FC1.csv$",
+                  full.names = TRUE)
+#Only batch as cofactor files
+#files <- files[11:15]
+
+names <- list.files(path = "/scratch/svc_td_cri/projects/glioma_scs_st/Narvi_glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/New_results_with_all_batches_0925/DESEq2_batch_condition/Macrophages/DESEq2_DGE_condition_vs_control",  pattern = "h.csv$",  # Only files ending with .fastq
+                  full.names = FALSE)
+#names <- names[11:15]
+
+list_results <- list()
+for(i in 1:length(files)){
+  list_results[[names[i]]] <- read_csv(files[i])
+}
+
+up_down_DEG_list_macrophages_DESEq2 <- list()
+for(i in 1:length(files)){
+  up_down_DEG_list_macrophages_DESEq2[[paste0(names[i],"_UP")]] <- list_results[[i]]$gene_name[list_results[[i]]$log2FoldChange > 0]
+    up_down_DEG_list_macrophages_DESEq2[[paste0(names[i],"_DOWN")]] <- list_results[[i]]$gene_name[list_results[[i]]$log2FoldChange < 0]
+}
+
+
+#Import DGE results Microglia
+
+#Import DGE results Microglia Combatseq
+files <- list.files(path = "/scratch/svc_td_cri/projects/glioma_scs_st/Narvi_glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/New_results_with_all_batches_0925/Combatseq_DESEq2_condition/Microglia/DESEq2_DGE_condition_vs_control",  pattern = "significant_genes_padj005_abslog2FC1.csv$",
+                  full.names = TRUE)
+#Only batch as cofactor files
+#files <- files[11:15]
+
+names <- list.files(path = "/scratch/svc_td_cri/projects/glioma_scs_st/Narvi_glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/New_results_with_all_batches_0925/Combatseq_DESEq2_condition/Microglia/DESEq2_DGE_condition_vs_control",  pattern = "H.csv$",  # Only files ending with .fastq
+                  full.names = FALSE)
+#names <- names[11:15]
+
+
+list_results <- list()
+for(i in 1:length(files)){
+  list_results[[names[i]]] <- read_csv(files[i])
+}
+
+
+up_down_DEG_list_microglia_Combatseq <- list()
+for(i in 1:length(files)){
+  up_down_DEG_list_microglia_Combatseq[[paste0(names[i],"_UP")]] <- list_results[[i]]$gene_name[list_results[[i]]$log2FoldChange > 0]
+    up_down_DEG_list_microglia_Combatseq[[paste0(names[i],"_DOWN")]] <- list_results[[i]]$gene_name[list_results[[i]]$log2FoldChange < 0]
+}
+
+#Import DGE results Microglia DESEq2
+files <- list.files(path = "/scratch/svc_td_cri/projects/glioma_scs_st/Narvi_glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/New_results_with_all_batches_0925/DESEq2_batch_condition/Microglia/DESEq2_DGE_condition_vs_control",  pattern = "significant_genes_padj005_abslog2FC1.csv$",
+                  full.names = TRUE)
+#Only batch as cofactor files
+#files <- files[11:15]
+
+names <- list.files(path = "/scratch/svc_td_cri/projects/glioma_scs_st/Narvi_glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/New_results_with_all_batches_0925/DESEq2_batch_condition/Microglia/DESEq2_DGE_condition_vs_control",  pattern = "H.csv$",  # Only files ending with .fastq
+                  full.names = FALSE)
+#names <- names[11:15]
+
+list_results <- list()
+for(i in 1:length(files)){
+  list_results[[names[i]]] <- read_csv(files[i])
+}
+
+up_down_DEG_list_microglia_DESEq2 <- list()
+for(i in 1:length(files)){
+  up_down_DEG_list_microglia_DESEq2[[paste0(names[i],"_UP")]] <- list_results[[i]]$gene_name[list_results[[i]]$log2FoldChange > 0]
+    up_down_DEG_list_microglia_DESEq2[[paste0(names[i],"_DOWN")]] <- list_results[[i]]$gene_name[list_results[[i]]$log2FoldChange < 0]
+}
+
+
+#combine
+up_down_DEG_list_macrophages_microglia <- c(up_down_DEG_list_macrophages_Combatseq, up_down_DEG_list_macrophages_DESEq2, up_down_DEG_list_microglia_Combatseq, up_down_DEG_list_microglia_DESEq2)
+
+#modify names
+new_names <- str_replace(names(up_down_DEG_list_macrophages_microglia), ".csv", "")
+names(up_down_DEG_list_macrophages_microglia) <- new_names
+new_names <- str_replace_all(names(up_down_DEG_list_macrophages_microglia), "__", "_")
+names(up_down_DEG_list_macrophages_microglia) <- new_names
+#new_names <- str_replace_all(names(up_down_DEG_list_macrophages_microglia), "\\.", "_")
+#names(up_down_DEG_list_macrophages_microglia) <- new_names
+
+save(up_down_DEG_list_macrophages_microglia, file = "/scratch/svc_td_cri/projects/glioma_scs_st/Narvi_glioma_scRNAseq/DE_genes/bulk_in_vitro_DEGs/new_analysis_with_all_batches_0925/up_down_DEGs_macrophages_microglia_combatseq_DESEq2_both_versions.RData")
+
+up_down_DEG_df_macrophages_microglia <- data.frame(first_column = rep(NA, 567))
+for(i in 1:length(up_down_DEG_list_macrophages_microglia)){
+  genes <- as.character(up_down_DEG_list_macrophages_microglia[[i]])
+  genes_elongated <- c(genes, rep(NA, (567 - length(genes))))
+  up_down_DEG_df_macrophages_microglia <- cbind(up_down_DEG_df_macrophages_microglia, genes_elongated)
+}
+
+up_down_DEG_df_macrophages_microglia <- up_down_DEG_df_macrophages_microglia[,-1]
+colnames(up_down_DEG_df_macrophages_microglia) <- names(up_down_DEG_list_macrophages_microglia)
+
+#save
+save(up_down_DEG_list_macrophages_microglia, file = "/lustre/compbio/projects/glioma_scRNAseq/DE_genes/bulk_in_vitro_DEGs/condition_vs_control_DEGs_macrophages_microglia_padj005_abslog2FC1_PAIRED.RData")
+
+write_csv(up_down_DEG_df_macrophages_microglia, file = "/lustre/compbio/projects/glioma_scRNAseq/DE_genes/bulk_in_vitro_DEGs/condition_vs_control_DEGs_macrophages_microglia_padj005_abslog2FC1_PAIRED.csv", col_names = TRUE)
+```
+
+#Overlaps between DEGs
+```{r}
+load("/lustre/compbio/projects/glioma_scRNAseq/DE_genes/bulk_in_vitro_DEGs/condition_vs_control_DEGs_macrophages_microglia_padj005_abslog2FC1.RData")
+```
+
+```{r}
+pdf(file = "/lustre/compbio/projects/glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/Macrophages_170325/DESEq2_DGE_condition_vs_control/DESeq2_figures/UpsetPlot_macrophages_DEG_overlaps_PAIRED.pdf", width = 24, height = 12)
+
+upset(fromList(up_down_DEG_list_macrophages_microglia[1:10]), 
+      sets = names(up_down_DEG_list_macrophages_microglia[1:10]),
+      order.by = "freq", # Orders intersections by frequency
+      main.bar.color = "steelblue",
+      matrix.color = "darkred",
+      sets.bar.color = "darkgreen",
+      mb.ratio = c(0.3, 0.7),
+      text.scale = 3,
+      point.size = 4)
+
+
+dev.off()
+
+#save the overlaps
+DEG_overlaps <- process_region_data(venn = Venn(up_down_DEG_list_macrophages_microglia[1:10]))
+
+# Convert 'item' column into named list
+DEG_overlaps_list <- setNames(lapply(DEG_overlaps$item, function(x) unlist(strsplit(x, ",\\s*"))), DEG_overlaps$name)
+
+# Convert list to a data frame where genes are stored as a single quoted string
+DEG_overlaps_csv <- data.frame(
+  name = names(DEG_overlaps_list),
+  genes = sapply(DEG_overlaps_list, function(genes) paste0("c(\"", paste(genes, collapse = "\", \""), "\")")),
+  stringsAsFactors = FALSE
+)
+
+# Save as CSV
+write.table(DEG_overlaps_csv, "/lustre/compbio/projects/glioma_scRNAseq/DE_genes/bulk_in_vitro_DEGs/overlaps_condition_vs_control_DEGs_macrophages_padj005_abslog2FC1_PAIRED.tsv", row.names = FALSE, sep = "\t", quote = FALSE)
+```
+
+```{r}
+pdf(file = "/lustre/compbio/projects/glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/Microglia_170325/DESEq2_DGE_condition_vs_control/DESeq2_figures/UpsetPlot_microglia_DEG_overlaps_PAIRED.pdf", width = 24, height = 12)
+
+upset(fromList(up_down_DEG_list_macrophages_microglia[11:20]), 
+      sets = names(up_down_DEG_list_macrophages_microglia[11:20]),
+      order.by = "freq", # Orders intersections by frequency
+      main.bar.color = "steelblue",
+      matrix.color = "darkred",
+      sets.bar.color = "darkgreen",
+      mb.ratio = c(0.3, 0.7),
+      text.scale = 3,
+      point.size = 4)
+
+
+dev.off()
+
+#save the overlaps
+DEG_overlaps <- process_region_data(venn = Venn(up_down_DEG_list_macrophages_microglia[11:20]))
+
+# Convert 'item' column into named list
+DEG_overlaps_list <- setNames(lapply(DEG_overlaps$item, function(x) unlist(strsplit(x, ",\\s*"))), DEG_overlaps$name)
+
+# Convert list to a data frame where genes are stored as a single quoted string
+DEG_overlaps_csv <- data.frame(
+  name = names(DEG_overlaps_list),
+  genes = sapply(DEG_overlaps_list, function(genes) paste0("c(\"", paste(genes, collapse = "\", \""), "\")")),
+  stringsAsFactors = FALSE
+)
+
+# Save as CSV
+write.table(DEG_overlaps_csv, "/lustre/compbio/projects/glioma_scRNAseq/DE_genes/bulk_in_vitro_DEGs/overlaps_condition_vs_control_DEGs_microglia_padj005_abslog2FC1_PAIRED.tsv", row.names = FALSE, sep = "\t", quote = FALSE)
+```
+
+```{r}
+pdf(file = "/lustre/compbio/projects/glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/UpsetPlot_macrophages_microglia_DEG_overlaps_PAIRED.pdf", width = 30, height = 20)
+
+upset(fromList(up_down_DEG_list_macrophages_microglia), 
+      sets = names(up_down_DEG_list_macrophages_microglia),
+      order.by = "freq", # Orders intersections by frequency
+      main.bar.color = "steelblue",
+      matrix.color = "darkred",
+      sets.bar.color = "darkgreen",
+      mb.ratio = c(0.3, 0.7),
+      text.scale = 3,
+      point.size = 4)
+
+
+dev.off()
+```
+
+```{r}
+#make statistics heatmap
+
+# Create the data matrix from the figure
+data <- matrix(c(
+  # 0%    1%    5%    5% pH 6.4    10% pH 6.4
+  422,   277,   38,     7,          0,         # Macrophages Up
+  160,   101,  10,    1,          0,         # Macrophages Down
+  221,   84,   18,    191,        95,        # Microglia Up
+  23,    5,   1,    61,         22        # Microglia Down
+), nrow = 4, byrow = TRUE)
+
+
+# Create row and column names
+rownames(data) <- c("Macrophages Up", "Macrophages Down", "Microglia Up", "Microglia Down")
+colnames(data) <- c("0% O2", "1% O2", "5% O2", "5% O2  & pH 6.4", "19% O2 & pH 6.4")
+
+# Print the data matrix
+print(data)
+
+# Load required libraries
+if (!requireNamespace("pheatmap", quietly = TRUE)) {
+  install.packages("pheatmap")
+}
+library(pheatmap)
+
+# Create a heatmap with custom colors
+# Use a color gradient from blue (low values) to white (medium values) to red (high values)
+color_palette <- colorRampPalette(c("white", "red"))(100)
+
+# Create the heatmap
+pdf(file = "/lustre/compbio/projects/glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/DEG_stat_heatamap.pdf", width = 6, height = 5)
+pheatmap(data, 
+         display_numbers = TRUE,
+         number_format = "%.0f", # Show the values in cells
+         number_color = "black",      # Color of the text
+         fontsize = 15, # Font size for row/column labels
+         fontsize_number = 15,         # Font size for cell values
+         color = color_palette,       # Color palette
+         main = "DEGs per condition",
+         cluster_rows = FALSE,        # Don't cluster rows
+         cluster_cols = FALSE)        # Don't cluster columns
+dev.off()
+```
+
+#Compare DGE analysis
+```{r}
+
+#Import DGE results Macrophages
+files <- list.files(path = "/lustre/compbio/projects/glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/Macrophages_170325/DESEq2_DGE_condition_vs_control/",  pattern = "significant_genes_padj005_abslog2FC1.csv$",
+                  full.names = TRUE)
+
+
+names <- list.files(path = "/lustre/compbio/projects/glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/Macrophages_170325/DESEq2_DGE_condition_vs_control/",  pattern = "pH.csv$",  # Only files ending with .fastq
+                  full.names = FALSE)
+
+
+
+list_results <- list()
+for(i in 1:length(files)){
+  list_results[[names[i]]] <- read_csv(files[i])
+}
+
+
+up_down_DEG_list_macrophages <- list()
+for(i in 1:length(files)){
+  up_down_DEG_list_macrophages[[paste0(names[i],"_UP")]] <- list_results[[i]]$gene_name[list_results[[i]]$log2FoldChange > 0]
+    up_down_DEG_list_macrophages[[paste0(names[i],"_DOWN")]] <- list_results[[i]]$gene_name[list_results[[i]]$log2FoldChange < 0]
+}
+
+
+#Import DGE results Microglia
+files <- list.files(path = "/lustre/compbio/projects/glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/Microglia_170325/DESEq2_DGE_condition_vs_control/",  pattern = "significant_genes_padj005_abslog2FC1.csv$",  # Only files ending with .fastq
+                  full.names = TRUE)
+
+#Only batch as cofactor files
+
+
+names <- list.files(path = "/lustre/compbio/projects/glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/Microglia_170325/DESEq2_DGE_condition_vs_control/",  pattern = "pH.csv$",  # Only files ending with .fastq
+                  full.names = FALSE)
+
+
+
+list_results <- list()
+for(i in 1:length(files)){
+  list_results[[names[i]]] <- read_csv(files[i])
+}
+
+up_down_DEG_list_microglia <- list()
+for(i in 1:length(files)){
+  up_down_DEG_list_microglia[[paste0(names[i],"_UP")]] <- list_results[[i]]$gene_name[list_results[[i]]$log2FoldChange > 0]
+    up_down_DEG_list_microglia[[paste0(names[i],"_DOWN")]] <- list_results[[i]]$gene_name[list_results[[i]]$log2FoldChange < 0]
+}
+
+
+#combine
+up_down_DEG_list_macrophages_microglia <- c(up_down_DEG_list_macrophages, up_down_DEG_list_microglia)
+
+#modify names
+new_names <- str_replace(names(up_down_DEG_list_macrophages_microglia), ".csv", "")
+names(up_down_DEG_list_macrophages_microglia) <- new_names
+new_names <- str_replace_all(names(up_down_DEG_list_macrophages_microglia), "__", "_")
+names(up_down_DEG_list_macrophages_microglia) <- new_names
+new_names <- str_replace_all(names(up_down_DEG_list_macrophages_microglia), "\\.", "_")
+names(up_down_DEG_list_macrophages_microglia) <- new_names
+```
+
+```{r}
+pdf(file = "/lustre/compbio/projects/glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/UpsetPlot_macrophages_microglia_DEG_overlaps_ALL_DEGs.pdf", width = 30, height = 30)
+
+upset(fromList(up_down_DEG_list_macrophages_microglia), 
+      sets = names(up_down_DEG_list_macrophages_microglia),
+      order.by = "freq", # Orders intersections by frequency
+      main.bar.color = "steelblue",
+      matrix.color = "darkred",
+      sets.bar.color = "darkgreen",
+      mb.ratio = c(0.3, 0.7),
+      text.scale = 3,
+      point.size = 4)
+
+
+dev.off()
+```
+
+```{r}
+# Assuming you have two lists:
+# 1. up_down_DEG_list_macrophages_microglia - for x-axis
+# 2. gene_sets_list - for y-axis
+
+# Create an empty matrix with appropriate dimensions
+result_matrix <- matrix(0, 
+                       nrow = length(up_down_DEG_list_macrophages_microglia), 
+                       ncol = length(up_down_DEG_list_macrophages_microglia))
+
+# Set row and column names
+rownames(result_matrix) <- names(up_down_DEG_list_macrophages_microglia)
+colnames(result_matrix) <- names(up_down_DEG_list_macrophages_microglia)
+
+# Fill the matrix with intersection counts
+for (i in 1:length(up_down_DEG_list_macrophages_microglia)) {
+  for (j in 1:length(up_down_DEG_list_macrophages_microglia)) {
+    # Count common genes
+    common_genes <- intersect(up_down_DEG_list_macrophages_microglia[[i]], 
+                             up_down_DEG_list_macrophages_microglia[[j]])
+    
+    # Store the count in the matrix
+    result_matrix[i, j] <- length(common_genes)
+  }
+}
+
+# Convert to data frame if needed
+result_df <- as.data.frame(result_matrix)
+
+# Optional: Add a column for gene set names from gene_sets_list
+result_df$gene_set <- rownames(result_df)
+
+# View the result
+head(result_df)
+```
+
+```{r}
+library(pheatmap)
+
+# Calculate the length of each gene set in up_down_DEG_list_macrophages_microglia
+gene_set_lengths_col <- sapply(up_down_DEG_list_macrophages_microglia, length)
+
+# Calculate the length of each gene set in gene_sets_list
+gene_set_lengths_row <- sapply(up_down_DEG_list_macrophages_microglia, length)
+
+# Create annotation data frames
+top_annotation_data <- data.frame(
+  Set_Size_DEGs = gene_set_lengths_col,
+  row.names = names(up_down_DEG_list_macrophages_microglia)
+)
+
+row_annotation_data <- data.frame(
+  Set_Size_gene_set = gene_set_lengths_row,
+  row.names = names(up_down_DEG_list_macrophages_microglia)
+)
+
+# Create color mapping for the annotations
+set_size_colors <- colorRampPalette(c("white", "steelblue"))(100)
+
+# Create annotation color list
+annotation_colors <- list(
+  Set_Size_DEGs = set_size_colors
+)
+
+
+pdf(file = "/lustre/compbio/projects/glioma_scRNAseq/Figures/Iina/heatmap_in_vitro_DEG_versions_overlaps.pdf", width = 40, height = 25)
+pheatmap(result_matrix, 
+         display_numbers = TRUE,
+         cluster_rows = TRUE, 
+         cluster_cols = TRUE,
+         fontsize_number = 8,
+         number_format = "%.0f",
+         annotation_col = top_annotation_data,
+         annotation_row = row_annotation_data,
+         treeheight_row = 0,
+         treeheight_col = 0,
+        # annotation_row = row_annotation_data,
+   #      annotation_colors = annotation_colors,
+         main = "Common Genes Between DEGs")
+dev.off()
+```
+
+```{r}
+# Create an empty matrix for percentage overlap
+percent_matrix <- matrix(0, 
+                        nrow = length(up_down_DEG_list_macrophages_microglia), 
+                        ncol = length(up_down_DEG_list_macrophages_microglia))
+
+# Set row and column names
+rownames(percent_matrix) <- names(up_down_DEG_list_macrophages_microglia)
+colnames(percent_matrix) <- names(up_down_DEG_list_macrophages_microglia)
+
+# Fill the matrix with intersection percentages
+for (i in 1:length(up_down_DEG_list_macrophages_microglia)) {
+  for (j in 1:length(up_down_DEG_list_macrophages_microglia)) {
+    # Get the sets
+    set1 <- up_down_DEG_list_macrophages_microglia[[i]]
+    set2 <- up_down_DEG_list_macrophages_microglia[[j]]
+    
+    # Count common genes
+    common_genes <- intersect(set1, set2)
+    
+    # Calculate percentage: (intersection size / size of set from up_down list) * 100
+    if (length(set2) > 0) {
+      percent_matrix[i, j] <- (length(common_genes) / length(set2)) * 100
+    } else {
+      percent_matrix[i, j] <- 0
+    }
+  }
+}
+
+# Convert to data frame if needed
+percent_df <- as.data.frame(percent_matrix)
+
+# Visualize as a heatmap
+library(pheatmap)
+pdf(file = "/lustre/compbio/projects/glioma_scRNAseq/Figures/Iina/heatmap_in_vitro_DEGs_fraction_of_overlaps.pdf", width = 30, height = 25)
+pheatmap(percent_matrix, 
+         display_numbers = TRUE,
+         number_format = "%.1f%%", # Format as percentage with 1 decimal place
+         cluster_rows = TRUE, 
+         cluster_cols = TRUE,
+         treeheight_row = 0,
+         annotation_col = top_annotation_data,
+         annotation_row = row_annotation_data,
+         treeheight_col = 0,
+         fontsize_number = 8,
+         main = "Percentage Overlap of Gene Sets (% of in vitro DEGs sets)")
+dev.off()
+```
+
+```{r}
+pdf(file = "/lustre/compbio/projects/glioma_scRNAseq/Figures/Iina/venns_in_vitro_DEGs_macrophages_overlaps.pdf", width = 6, height = 5)
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(1, 11, 21)])
+process_region_data_result <- process_region_data(venn = Venn(venn_list))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(2, 12, 22)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(3, 13, 23)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(4, 14, 24)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(5, 15, 25)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(6, 16, 26)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(7, 17, 27)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(8, 18, 28)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(9, 19, 29)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(10, 20, 30)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+dev.off()
+
+# Convert 'item' column into named list
+process_region_data_result_list <- setNames(lapply(process_region_data_result$item, function(x) unlist(strsplit(x, ",\\s*"))), process_region_data_result$name)
+
+# Convert list to a data frame where genes are stored as a single quoted string
+process_region_data_result_csv <- data.frame(
+  name = names(process_region_data_result_list),
+  genes = sapply(process_region_data_result_list, function(genes) paste0("c(\"", paste(genes, collapse = "\", \""), "\")")),
+  stringsAsFactors = FALSE
+)
+
+# Save as CSV
+write.table(process_region_data_result_csv, "/lustre/compbio/projects/glioma_scRNAseq/DE_genes/bulk_in_vitro_DEGs/overlaps_condition_vs_control_DGE_algorithms_macrophages_padj005_abslog2FC1.tsv", row.names = FALSE, sep = "\t", quote = FALSE)
+save(process_region_data_result_list, file= "/lustre/compbio/projects/glioma_scRNAseq/DE_genes/bulk_in_vitro_DEGs/overlaps_condition_vs_control_DGE_algorithms_macrophages_padj005_abslog2FC1.RData")
+```
+
+```{r}
+pdf(file = "/lustre/compbio/projects/glioma_scRNAseq/Figures/Iina/venns_in_vitro_DEGs_microglia_overlaps.pdf", width = 6, height = 5)
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(31, 41, 51)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(32, 42, 52)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(33, 43, 53)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(34, 44, 54)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(35, 45, 55)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(36, 46, 56)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(37, 47, 57)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(38, 48, 58)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(39, 49, 59)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(40, 50, 60)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+dev.off()
+```
+
+
+#Compare DGE analysis in macrophages between batch effect adjustment tools
+```{r}
+#combine
+up_down_DEG_list_macrophages_Combatseq_and_DESEq2 <- c(up_down_DEG_list_macrophages_Combatseq, up_down_DEG_list_macrophages_DESEq2)
+
+#modify names
+new_names <- str_replace(names(up_down_DEG_list_macrophages_Combatseq_and_DESEq2), ".csv", "")
+names(up_down_DEG_list_macrophages_Combatseq_and_DESEq2) <- new_names
+new_names <- str_replace_all(names(up_down_DEG_list_macrophages_Combatseq_and_DESEq2), "__", "_")
+names(up_down_DEG_list_macrophages_Combatseq_and_DESEq2) <- new_names
+#new_names <- str_replace_all(names(up_down_DEG_list_macrophages_Combatseq_and_DESEq2), "\\.", "_")
+#names(up_down_DEG_list_macrophages_Combatseq_and_DESEq2) <- new_names
+```
+
+```{r}
+pdf(file = "/scratch/svc_td_cri/projects/glioma_scs_st/Narvi_glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/New_results_with_all_batches_0925/UpsetPlot_macrophages_Combatseq_and_DESEq2_DEG_overlaps_ALL_DEGs.pdf", width = 30, height = 30)
+
+upset(fromList(up_down_DEG_list_macrophages_Combatseq_and_DESEq2), 
+      sets = names(up_down_DEG_list_macrophages_Combatseq_and_DESEq2),
+      order.by = "freq", # Orders intersections by frequency
+      main.bar.color = "steelblue",
+      matrix.color = "darkred",
+      sets.bar.color = "darkgreen",
+      mb.ratio = c(0.3, 0.7),
+      text.scale = 3,
+      point.size = 4)
+
+
+dev.off()
+```
+
+```{r}
+# Assuming you have two lists:
+# 1. up_down_DEG_list_macrophages_microglia - for x-axis
+# 2. gene_sets_list - for y-axis
+
+# Create an empty matrix with appropriate dimensions
+result_matrix <- matrix(0, 
+                       nrow = length(up_down_DEG_list_macrophages_Combatseq_and_DESEq2), 
+                       ncol = length(up_down_DEG_list_macrophages_Combatseq_and_DESEq2))
+
+# Set row and column names
+rownames(result_matrix) <- names(up_down_DEG_list_macrophages_Combatseq_and_DESEq2)
+colnames(result_matrix) <- names(up_down_DEG_list_macrophages_Combatseq_and_DESEq2)
+
+# Fill the matrix with intersection counts
+for (i in 1:length(up_down_DEG_list_macrophages_Combatseq_and_DESEq2)) {
+  for (j in 1:length(up_down_DEG_list_macrophages_Combatseq_and_DESEq2)) {
+    # Count common genes
+    common_genes <- intersect(up_down_DEG_list_macrophages_Combatseq_and_DESEq2[[i]], 
+                             up_down_DEG_list_macrophages_Combatseq_and_DESEq2[[j]])
+    
+    # Store the count in the matrix
+    result_matrix[i, j] <- length(common_genes)
+  }
+}
+
+# Convert to data frame if needed
+result_df <- as.data.frame(result_matrix)
+
+# Optional: Add a column for gene set names from gene_sets_list
+result_df$gene_set <- rownames(result_df)
+
+# View the result
+head(result_df)
+```
+
+```{r}
+library(pheatmap)
+
+# Calculate the length of each gene set in up_down_DEG_list_macrophages_Combatseq_and_DESEq2
+gene_set_lengths_col <- sapply(up_down_DEG_list_macrophages_Combatseq_and_DESEq2, length)
+
+# Calculate the length of each gene set in gene_sets_list
+gene_set_lengths_row <- sapply(up_down_DEG_list_macrophages_Combatseq_and_DESEq2, length)
+
+# Create annotation data frames
+top_annotation_data <- data.frame(
+  Set_Size_DEGs = gene_set_lengths_col,
+  row.names = names(up_down_DEG_list_macrophages_Combatseq_and_DESEq2)
+)
+
+row_annotation_data <- data.frame(
+  Set_Size_gene_set = gene_set_lengths_row,
+  row.names = names(up_down_DEG_list_macrophages_Combatseq_and_DESEq2)
+)
+
+# Create color mapping for the annotations
+set_size_colors <- colorRampPalette(c("white", "steelblue"))(100)
+
+# Create annotation color list
+annotation_colors <- list(
+  Set_Size_DEGs = set_size_colors
+)
+
+
+pdf(file = "/scratch/svc_td_cri/projects/glioma_scs_st/Narvi_glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/New_results_with_all_batches_0925/heatmap_in_vitro_DEG_versions_overlaps.pdf", width = 40, height = 25)
+pheatmap(result_matrix, 
+         display_numbers = TRUE,
+         cluster_rows = TRUE, 
+         cluster_cols = TRUE,
+         fontsize_number = 8,
+         number_format = "%.0f",
+         annotation_col = top_annotation_data,
+         annotation_row = row_annotation_data,
+         treeheight_row = 0,
+         treeheight_col = 0,
+        # annotation_row = row_annotation_data,
+   #      annotation_colors = annotation_colors,
+         main = "Common Genes Between DEGs")
+dev.off()
+```
+
+```{r}
+# Create an empty matrix for percentage overlap
+percent_matrix <- matrix(0, 
+                        nrow = length(up_down_DEG_list_macrophages_Combatseq_and_DESEq2), 
+                        ncol = length(up_down_DEG_list_macrophages_Combatseq_and_DESEq2))
+
+# Set row and column names
+rownames(percent_matrix) <- names(up_down_DEG_list_macrophages_Combatseq_and_DESEq2)
+colnames(percent_matrix) <- names(up_down_DEG_list_macrophages_Combatseq_and_DESEq2)
+
+# Fill the matrix with intersection percentages
+for (i in 1:length(up_down_DEG_list_macrophages_Combatseq_and_DESEq2)) {
+  for (j in 1:length(up_down_DEG_list_macrophages_Combatseq_and_DESEq2)) {
+    # Get the sets
+    set1 <- up_down_DEG_list_macrophages_Combatseq_and_DESEq2[[i]]
+    set2 <- up_down_DEG_list_macrophages_Combatseq_and_DESEq2[[j]]
+    
+    # Count common genes
+    common_genes <- intersect(set1, set2)
+    
+    # Calculate percentage: (intersection size / size of set from up_down list) * 100
+    if (length(set2) > 0) {
+      percent_matrix[i, j] <- (length(common_genes) / length(set2)) * 100
+    } else {
+      percent_matrix[i, j] <- 0
+    }
+  }
+}
+
+# Convert to data frame if needed
+percent_df <- as.data.frame(percent_matrix)
+
+# Visualize as a heatmap
+library(pheatmap)
+pdf(file = "/scratch/svc_td_cri/projects/glioma_scs_st/Narvi_glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/New_results_with_all_batches_0925/heatmap_in_vitro_DEGs_fraction_of_overlaps.pdf", width = 30, height = 25)
+pheatmap(percent_matrix, 
+         display_numbers = TRUE,
+         number_format = "%.1f%%", # Format as percentage with 1 decimal place
+         cluster_rows = TRUE, 
+         cluster_cols = TRUE,
+         treeheight_row = 0,
+         annotation_col = top_annotation_data,
+         annotation_row = row_annotation_data,
+         treeheight_col = 0,
+         fontsize_number = 8,
+         main = "Percentage Overlap of Gene Sets (% of in vitro DEGs sets)")
+dev.off()
+```
+
+```{r}
+pdf(file = "/lustre/compbio/projects/glioma_scRNAseq/Figures/Iina/venns_in_vitro_DEGs_macrophages_overlaps.pdf", width = 6, height = 5)
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(1, 11, 21)])
+process_region_data_result <- process_region_data(venn = Venn(venn_list))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(2, 12, 22)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(3, 13, 23)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(4, 14, 24)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(5, 15, 25)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(6, 16, 26)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(7, 17, 27)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(8, 18, 28)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(9, 19, 29)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(10, 20, 30)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+dev.off()
+
+# Convert 'item' column into named list
+process_region_data_result_list <- setNames(lapply(process_region_data_result$item, function(x) unlist(strsplit(x, ",\\s*"))), process_region_data_result$name)
+
+# Convert list to a data frame where genes are stored as a single quoted string
+process_region_data_result_csv <- data.frame(
+  name = names(process_region_data_result_list),
+  genes = sapply(process_region_data_result_list, function(genes) paste0("c(\"", paste(genes, collapse = "\", \""), "\")")),
+  stringsAsFactors = FALSE
+)
+
+# Save as CSV
+write.table(process_region_data_result_csv, "/lustre/compbio/projects/glioma_scRNAseq/DE_genes/bulk_in_vitro_DEGs/overlaps_condition_vs_control_DGE_algorithms_macrophages_padj005_abslog2FC1.tsv", row.names = FALSE, sep = "\t", quote = FALSE)
+save(process_region_data_result_list, file= "/lustre/compbio/projects/glioma_scRNAseq/DE_genes/bulk_in_vitro_DEGs/overlaps_condition_vs_control_DGE_algorithms_macrophages_padj005_abslog2FC1.RData")
+```
+
+```{r}
+pdf(file = "/lustre/compbio/projects/glioma_scRNAseq/Figures/Iina/venns_in_vitro_DEGs_microglia_overlaps.pdf", width = 6, height = 5)
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(31, 41, 51)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(32, 42, 52)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(33, 43, 53)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(34, 44, 54)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(35, 45, 55)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(36, 46, 56)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(37, 47, 57)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(38, 48, 58)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(39, 49, 59)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(40, 50, 60)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+dev.off()
+```
+
+
+#Compare DGE analysis in microglia between batch effect adjustment tools
+```{r}
+#combine
+up_down_DEG_list_microglia_Combatseq_and_DESEq2 <- c(up_down_DEG_list_microglia_Combatseq, up_down_DEG_list_microglia_DESEq2)
+
+#modify names
+new_names <- str_replace(names(up_down_DEG_list_microglia_Combatseq_and_DESEq2), ".csv", "")
+names(up_down_DEG_list_microglia_Combatseq_and_DESEq2) <- new_names
+new_names <- str_replace_all(names(up_down_DEG_list_microglia_Combatseq_and_DESEq2), "__", "_")
+names(up_down_DEG_list_microglia_Combatseq_and_DESEq2) <- new_names
+#new_names <- str_replace_all(names(up_down_DEG_list_microglia_Combatseq_and_DESEq2), "\\.", "_")
+#names(up_down_DEG_list_microglia_Combatseq_and_DESEq2) <- new_names
+```
+
+```{r}
+pdf(file = "/scratch/svc_td_cri/projects/glioma_scs_st/Narvi_glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/New_results_with_all_batches_0925/UpsetPlot_microglia_Combatseq_and_DESEq2_DEG_overlaps_ALL_DEGs.pdf", width = 30, height = 30)
+
+upset(fromList(up_down_DEG_list_microglia_Combatseq_and_DESEq2), 
+      sets = names(up_down_DEG_list_microglia_Combatseq_and_DESEq2),
+      order.by = "freq", # Orders intersections by frequency
+      main.bar.color = "steelblue",
+      matrix.color = "darkred",
+      sets.bar.color = "darkgreen",
+      mb.ratio = c(0.3, 0.7),
+      text.scale = 3,
+      point.size = 4)
+
+
+dev.off()
+```
+
+```{r}
+# Assuming you have two lists:
+# 1. up_down_DEG_list_microglia_microglia - for x-axis
+# 2. gene_sets_list - for y-axis
+
+# Create an empty matrix with appropriate dimensions
+result_matrix <- matrix(0, 
+                       nrow = length(up_down_DEG_list_microglia_Combatseq_and_DESEq2), 
+                       ncol = length(up_down_DEG_list_microglia_Combatseq_and_DESEq2))
+
+# Set row and column names
+rownames(result_matrix) <- names(up_down_DEG_list_microglia_Combatseq_and_DESEq2)
+colnames(result_matrix) <- names(up_down_DEG_list_microglia_Combatseq_and_DESEq2)
+
+# Fill the matrix with intersection counts
+for (i in 1:length(up_down_DEG_list_microglia_Combatseq_and_DESEq2)) {
+  for (j in 1:length(up_down_DEG_list_microglia_Combatseq_and_DESEq2)) {
+    # Count common genes
+    common_genes <- intersect(up_down_DEG_list_microglia_Combatseq_and_DESEq2[[i]], 
+                             up_down_DEG_list_microglia_Combatseq_and_DESEq2[[j]])
+    
+    # Store the count in the matrix
+    result_matrix[i, j] <- length(common_genes)
+  }
+}
+
+# Convert to data frame if needed
+result_df <- as.data.frame(result_matrix)
+
+# Optional: Add a column for gene set names from gene_sets_list
+result_df$gene_set <- rownames(result_df)
+
+# View the result
+head(result_df)
+```
+
+```{r}
+library(pheatmap)
+
+# Calculate the length of each gene set in up_down_DEG_list_microglia_Combatseq_and_DESEq2
+gene_set_lengths_col <- sapply(up_down_DEG_list_microglia_Combatseq_and_DESEq2, length)
+
+# Calculate the length of each gene set in gene_sets_list
+gene_set_lengths_row <- sapply(up_down_DEG_list_microglia_Combatseq_and_DESEq2, length)
+
+# Create annotation data frames
+top_annotation_data <- data.frame(
+  Set_Size_DEGs = gene_set_lengths_col,
+  row.names = names(up_down_DEG_list_microglia_Combatseq_and_DESEq2)
+)
+
+row_annotation_data <- data.frame(
+  Set_Size_gene_set = gene_set_lengths_row,
+  row.names = names(up_down_DEG_list_microglia_Combatseq_and_DESEq2)
+)
+
+# Create color mapping for the annotations
+set_size_colors <- colorRampPalette(c("white", "steelblue"))(100)
+
+# Create annotation color list
+annotation_colors <- list(
+  Set_Size_DEGs = set_size_colors
+)
+
+
+pdf(file = "/scratch/svc_td_cri/projects/glioma_scs_st/Narvi_glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/New_results_with_all_batches_0925/heatmap_in_vitro_DEG_versions_overlaps_microglia.pdf", width = 40, height = 25)
+pheatmap(result_matrix, 
+         display_numbers = TRUE,
+         cluster_rows = TRUE, 
+         cluster_cols = TRUE,
+         fontsize_number = 8,
+         number_format = "%.0f",
+         annotation_col = top_annotation_data,
+         annotation_row = row_annotation_data,
+         treeheight_row = 0,
+         treeheight_col = 0,
+        # annotation_row = row_annotation_data,
+   #      annotation_colors = annotation_colors,
+         main = "Common Genes Between DEGs")
+dev.off()
+```
+
+```{r}
+# Create an empty matrix for percentage overlap
+percent_matrix <- matrix(0, 
+                        nrow = length(up_down_DEG_list_microglia_Combatseq_and_DESEq2), 
+                        ncol = length(up_down_DEG_list_microglia_Combatseq_and_DESEq2))
+
+# Set row and column names
+rownames(percent_matrix) <- names(up_down_DEG_list_microglia_Combatseq_and_DESEq2)
+colnames(percent_matrix) <- names(up_down_DEG_list_microglia_Combatseq_and_DESEq2)
+
+# Fill the matrix with intersection percentages
+for (i in 1:length(up_down_DEG_list_microglia_Combatseq_and_DESEq2)) {
+  for (j in 1:length(up_down_DEG_list_microglia_Combatseq_and_DESEq2)) {
+    # Get the sets
+    set1 <- up_down_DEG_list_microglia_Combatseq_and_DESEq2[[i]]
+    set2 <- up_down_DEG_list_microglia_Combatseq_and_DESEq2[[j]]
+    
+    # Count common genes
+    common_genes <- intersect(set1, set2)
+    
+    # Calculate percentage: (intersection size / size of set from up_down list) * 100
+    if (length(set2) > 0) {
+      percent_matrix[i, j] <- (length(common_genes) / length(set2)) * 100
+    } else {
+      percent_matrix[i, j] <- 0
+    }
+  }
+}
+
+# Convert to data frame if needed
+percent_df <- as.data.frame(percent_matrix)
+
+# Visualize as a heatmap
+library(pheatmap)
+pdf(file = "/scratch/svc_td_cri/projects/glioma_scs_st/Narvi_glioma_scRNAseq/in_vitro_bulkRNAseq_analysis/New_results_with_all_batches_0925/heatmap_in_vitro_DEGs_fraction_of_overlaps_micorglia.pdf", width = 30, height = 25)
+pheatmap(percent_matrix, 
+         display_numbers = TRUE,
+         number_format = "%.1f%%", # Format as percentage with 1 decimal place
+         cluster_rows = TRUE, 
+         cluster_cols = TRUE,
+         treeheight_row = 0,
+         annotation_col = top_annotation_data,
+         annotation_row = row_annotation_data,
+         treeheight_col = 0,
+         fontsize_number = 8,
+         main = "Percentage Overlap of Gene Sets (% of in vitro DEGs sets)")
+dev.off()
+```
+
+```{r}
+pdf(file = "/lustre/compbio/projects/glioma_scRNAseq/Figures/Iina/venns_in_vitro_DEGs_macrophages_overlaps.pdf", width = 6, height = 5)
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(1, 11, 21)])
+process_region_data_result <- process_region_data(venn = Venn(venn_list))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(2, 12, 22)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(3, 13, 23)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(4, 14, 24)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(5, 15, 25)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(6, 16, 26)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(7, 17, 27)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(8, 18, 28)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(9, 19, 29)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(10, 20, 30)])
+process_region_data_result <- rbind(process_region_data_result, process_region_data(venn = Venn(venn_list)))
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+dev.off()
+
+# Convert 'item' column into named list
+process_region_data_result_list <- setNames(lapply(process_region_data_result$item, function(x) unlist(strsplit(x, ",\\s*"))), process_region_data_result$name)
+
+# Convert list to a data frame where genes are stored as a single quoted string
+process_region_data_result_csv <- data.frame(
+  name = names(process_region_data_result_list),
+  genes = sapply(process_region_data_result_list, function(genes) paste0("c(\"", paste(genes, collapse = "\", \""), "\")")),
+  stringsAsFactors = FALSE
+)
+
+# Save as CSV
+write.table(process_region_data_result_csv, "/lustre/compbio/projects/glioma_scRNAseq/DE_genes/bulk_in_vitro_DEGs/overlaps_condition_vs_control_DGE_algorithms_macrophages_padj005_abslog2FC1.tsv", row.names = FALSE, sep = "\t", quote = FALSE)
+save(process_region_data_result_list, file= "/lustre/compbio/projects/glioma_scRNAseq/DE_genes/bulk_in_vitro_DEGs/overlaps_condition_vs_control_DGE_algorithms_macrophages_padj005_abslog2FC1.RData")
+```
+
+```{r}
+pdf(file = "/lustre/compbio/projects/glioma_scRNAseq/Figures/Iina/venns_in_vitro_DEGs_microglia_overlaps.pdf", width = 6, height = 5)
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(31, 41, 51)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(32, 42, 52)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(33, 43, 53)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(34, 44, 54)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(35, 45, 55)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(36, 46, 56)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(37, 47, 57)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(38, 48, 58)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(39, 49, 59)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+venn_list <- c( up_down_DEG_list_macrophages_microglia[c(40, 50, 60)])
+#category.names = c("Macrophage PAGA\npseudotime DEGs UP", "Macrophage in vitro DEGs\n0% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n1% O2 & 7.4pH UP", "Macrophage in vitro DEGs\n5% O2 & 7.4pH UP"),
+ggVennDiagram(venn_list,label= "count", label_alpha = 0, set_size = 2,  set_color = c("#C75792", "#BEAED4",  "#386CB0")) + ggtitle("")+scale_fill_gradient(low="white",high = "red", limits= c(0,193)) + theme(legend.position = "none") + scale_x_continuous(expand = expansion(mult = .4))
+
+dev.off()
+```
+
